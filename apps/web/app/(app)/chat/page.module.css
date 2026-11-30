@@ -1020,3 +1020,74 @@
   letter-spacing: 0;
   color: var(--color-text-muted);
 }
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+.input,
+.textarea {
+  width: 100%;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 9px 12px;
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  outline: none;
+}
+
+.textarea {
+  resize: vertical;
+  min-height: 80px;
+}
+
+.input:focus-visible,
+.textarea:focus-visible {
+  border-color: var(--color-primary);
+  outline: 2px solid var(--color-primary-light);
+  outline-offset: 2px;
+}
+
+.projectHeaderRow {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.projectHeaderRow .projectHeader {
+  flex: 1;
+  min-width: 0;
+}
+
+.projectAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  cursor: pointer;
+  opacity: 0.55;
+}
+
+.projectAction:hover,
+.projectAction:focus-visible {
+  opacity: 1;
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+}

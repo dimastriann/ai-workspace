@@ -24,10 +24,21 @@ import {
   useUploadChatAttachment,
 } from "@/lib/queries/chat-sessions";
 import { useMcpStatus } from "@/lib/queries/mcp";
-import { useCreateProject, useProjects } from "@/lib/queries/projects";
+import {
+  useCreateProject,
+  useDeleteProject,
+  useProjects,
+  useUpdateProject,
+} from "@/lib/queries/projects";
 import { useWorkspaces } from "@/lib/queries/workspaces";
 import { useWorkspaceStore } from "@/lib/stores/workspace";
-import type { ChatAttachment, ChatSessionSummary, McpStatusServer, Source } from "@/lib/types";
+import type {
+  ChatAttachment,
+  ChatSessionSummary,
+  McpStatusServer,
+  Project,
+  Source,
+} from "@/lib/types";
 
 import styles from "./page.module.css";
 
@@ -134,6 +145,8 @@ export default function ChatPage() {
   const { data: workspaces = [] } = useWorkspaces();
   const { data: projects = [] } = useProjects(workspaceId);
   const createProject = useCreateProject(workspaceId);
+  const updateProject = useUpdateProject(workspaceId);
+  const deleteProject = useDeleteProject(workspaceId);
   const [sessionSearch, setSessionSearch] = useState("");
   const deferredSearch = useDeferredValue(sessionSearch);
   const { data: sessions = [] } = useChatSessions(workspaceId, deferredSearch);
@@ -178,6 +191,9 @@ export default function ChatPage() {
   const [projectMemoryMode, setProjectMemoryMode] = useState<"workspace" | "project">("workspace");
   const [projectInstructions, setProjectInstructions] = useState("");
   const [projectError, setProjectError] = useState<string | null>(null);
+  const [editingProject, setEditingProject] = useState<Project | null>(null);
+  const [pendingDeleteProject, setPendingDeleteProject] = useState<Project | null>(null);
+  const [projectDeleteError, setProjectDeleteError] = useState<string | null>(null);
   const messageContainer = useRef<HTMLDivElement>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const attachmentInput = useRef<HTMLInputElement>(null);
@@ -195,6 +211,7 @@ export default function ChatPage() {
   const slashOpen = slashQuery !== null && filteredCommands.length > 0 && !isStreaming;
   const currentWorkspace = workspaces.find((workspace) => workspace.id === workspaceId);
   const currentSession = sessions.find((session) => session.id === sessionId);
+  const activeProject = projects.find((project) => project.id === currentProjectId) ?? null;
   const availableModels = modelData?.models ?? [];
   const defaultModel = modelData?.default ?? availableModels[0] ?? "";
 
@@ -228,7 +245,25 @@ export default function ChatPage() {
     textarea.style.height = `${Math.min(textarea.scrollHeight, 180)}px`;
   }, [input]);
 
-  async function handleCreateProject() {
+  function openProjectModal() {
+    setEditingProject(null);
+    setProjectName("");
+    setProjectInstructions("");
+    setProjectMemoryMode("workspace");
+    setProjectError(null);
+    setProjectModalOpen(true);
+  }
+
+  function openEditProject(project: Project) {
+    setEditingProject(project);
+    setProjectName(project.name);
+    setProjectInstructions(project.instructions);
+    setProjectMemoryMode(project.memory_mode);
+    setProjectError(null);
+    setProjectModalOpen(true);
+  }
+
+  async function handleSaveProject() {
     const name = projectName.trim();
     if (!name) {
       setProjectError("Project name is required.");
@@ -236,18 +271,51 @@ export default function ChatPage() {
     }
     setProjectError(null);
     try {
-      const project = await createProject.mutateAsync({
-        name,
-        instructions: projectInstructions.trim(),
-        memory_mode: projectMemoryMode,
-      });
-      setProject(project.id);
+      if (editingProject) {
+        await updateProject.mutateAsync({
+          projectId: editingProject.id,
+          name,
+          instructions: projectInstructions.trim(),
+          memory_mode: projectMemoryMode,
+        });
+      } else {
+        const project = await createProject.mutateAsync({
+          name,
+          instructions: projectInstructions.trim(),
+          memory_mode: projectMemoryMode,
+        });
+        setProject(project.id);
+      }
       setProjectName("");
       setProjectInstructions("");
       setProjectMemoryMode("workspace");
+      setEditingProject(null);
       setProjectModalOpen(false);
     } catch {
-      setProjectError("Could not create the project.");
+      setProjectError(
+        editingProject ? "Could not save the project." : "Could not create the project.",
+      );
+    }
+  }
+
+  async function confirmDeleteProject() {
+    if (!pendingDeleteProject) {
+      return;
+    }
+    setProjectDeleteError(null);
+    try {
+      await deleteProject.mutateAsync(pendingDeleteProject.id);
+      if (currentProjectId === pendingDeleteProject.id) {
+        setProject(null);
+      }
+      setPendingDeleteProject(null);
+      if (workspaceId) {
+        await queryClient.invalidateQueries({
+          queryKey: chatSessionKeys.byWorkspace(workspaceId),
+        });
+      }
+    } catch {
+      setProjectDeleteError("Could not delete the project.");
     }
   }
 
@@ -548,81 +616,122 @@ export default function ChatPage() {
           aria-label="Search chats"
         />
 
-        <Button
-          className={styles.newChat}
-          variant="secondary"
-          onClick={() => setProjectModalOpen(true)}
-        >
+        <Button className={styles.newChat} variant="secondary" onClick={openProjectModal}>
           New project
         </Button>
 
         <nav className={styles.sessionList} aria-label="Chat history">
-          {sessions.length === 0 ? (
+          {projects.map((project) => (
+            <div key={project.id} className={styles.projectGroup}>
+              <div className={styles.projectHeaderRow}>
+                <button
+                  type="button"
+                  className={`${styles.projectHeader} ${
+                    currentProjectId === project.id ? styles.projectActive : ""
+                  }`}
+                  onClick={() => setProject(currentProjectId === project.id ? null : project.id)}
+                  title="New chats will be added to this project"
+                >
+                  <span>{project.name}</span>
+                  <span className={styles.projectMode}>
+                    {project.memory_mode === "project" ? "project memory" : "workspace memory"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  className={styles.projectAction}
+                  aria-label={`Edit ${project.name}`}
+                  onClick={() => openEditProject(project)}
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 20h9" />
+                    <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  className={styles.projectAction}
+                  aria-label={`Delete ${project.name}`}
+                  onClick={() => {
+                    setProjectDeleteError(null);
+                    setPendingDeleteProject(project);
+                  }}
+                >
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14" />
+                  </svg>
+                </button>
+              </div>
+              {sessions.some((session) => session.project_id === project.id) ? (
+                sessions
+                  .filter((session) => session.project_id === project.id)
+                  .map((session) => (
+                    <SessionRow
+                      key={session.id}
+                      session={session}
+                      active={session.id === sessionId}
+                      onOpen={(id) => void openSession(id)}
+                      onRename={openRenameSession}
+                      onDelete={openDeleteSession}
+                    />
+                  ))
+              ) : (
+                <p className={styles.sessionEmpty}>
+                  {sessionSearch.trim()
+                    ? "No matching chats."
+                    : currentProjectId === project.id
+                      ? "No chats yet - send a message to start one."
+                      : "No chats yet."}
+                </p>
+              )}
+            </div>
+          ))}
+          {sessions.some((session) => !session.project_id) ? (
+            <div className={styles.projectGroup}>
+              <button
+                type="button"
+                className={`${styles.projectHeader} ${
+                  currentProjectId === null ? styles.projectActive : ""
+                }`}
+                onClick={() => setProject(null)}
+              >
+                <span>Workspace chats</span>
+              </button>
+              {sessions
+                .filter((session) => !session.project_id)
+                .map((session) => (
+                  <SessionRow
+                    key={session.id}
+                    session={session}
+                    active={session.id === sessionId}
+                    onOpen={(id) => void openSession(id)}
+                    onRename={openRenameSession}
+                    onDelete={openDeleteSession}
+                  />
+                ))}
+            </div>
+          ) : null}
+          {projects.length === 0 && sessions.length === 0 ? (
             <p className={styles.sessionEmpty}>
               {sessionSearch.trim() ? "No matching conversations." : "No conversations yet."}
             </p>
-          ) : (
-            <>
-              {projects
-                .filter((project) => sessions.some((session) => session.project_id === project.id))
-                .map((project) => (
-                  <div key={project.id} className={styles.projectGroup}>
-                    <button
-                      type="button"
-                      className={`${styles.projectHeader} ${
-                        currentProjectId === project.id ? styles.projectActive : ""
-                      }`}
-                      onClick={() =>
-                        setProject(currentProjectId === project.id ? null : project.id)
-                      }
-                      title="New chats will be added to this project"
-                    >
-                      <span>{project.name}</span>
-                      <span className={styles.projectMode}>
-                        {project.memory_mode === "project" ? "project memory" : "workspace memory"}
-                      </span>
-                    </button>
-                    {sessions
-                      .filter((session) => session.project_id === project.id)
-                      .map((session) => (
-                        <SessionRow
-                          key={session.id}
-                          session={session}
-                          active={session.id === sessionId}
-                          onOpen={(id) => void openSession(id)}
-                          onRename={openRenameSession}
-                          onDelete={openDeleteSession}
-                        />
-                      ))}
-                  </div>
-                ))}
-              {sessions.some((session) => !session.project_id) ? (
-                <div className={styles.projectGroup}>
-                  <button
-                    type="button"
-                    className={`${styles.projectHeader} ${
-                      currentProjectId === null ? styles.projectActive : ""
-                    }`}
-                    onClick={() => setProject(null)}
-                  >
-                    <span>Workspace chats</span>
-                  </button>
-                  {sessions
-                    .filter((session) => !session.project_id)
-                    .map((session) => (
-                      <SessionRow
-                        key={session.id}
-                        session={session}
-                        active={session.id === sessionId}
-                        onOpen={(id) => void openSession(id)}
-                        onRename={openRenameSession}
-                        onDelete={openDeleteSession}
-                      />
-                    ))}
-                </div>
-              ) : null}
-            </>
-          )}
+          ) : null}
         </nav>
 
         <div className={styles.historyFooter}>
@@ -667,7 +776,10 @@ export default function ChatPage() {
 
           <div className={styles.threadTitle}>
             <strong>{currentSession?.title ?? "New chat"}</strong>
-            <span>{currentWorkspace?.name ?? "No workspace selected"}</span>
+            <span>
+              {currentWorkspace?.name ?? "No workspace selected"}
+              {activeProject ? ` · ${activeProject.name}` : ""}
+            </span>
           </div>
 
           {availableModels.length > 0 ? (
@@ -1130,14 +1242,17 @@ export default function ChatPage() {
       <Modal
         open={projectModalOpen}
         onClose={() => setProjectModalOpen(false)}
-        title="New project"
+        title={editingProject ? "Edit project" : "New project"}
         footer={
           <>
             <Button variant="ghost" onClick={() => setProjectModalOpen(false)}>
               Cancel
             </Button>
-            <Button loading={createProject.isPending} onClick={() => void handleCreateProject()}>
-              Create
+            <Button
+              loading={createProject.isPending || updateProject.isPending}
+              onClick={() => void handleSaveProject()}
+            >
+              {editingProject ? "Save" : "Create"}
             </Button>
           </>
         }
@@ -1150,6 +1265,7 @@ export default function ChatPage() {
               value={projectName}
               onChange={(event) => setProjectName(event.target.value)}
               maxLength={120}
+              placeholder="e.g. Research"
             />
           </label>
           <div className={styles.field}>
@@ -1167,15 +1283,42 @@ export default function ChatPage() {
           <label className={styles.field}>
             <span>Instructions (optional)</span>
             <textarea
-              className={styles.input}
+              className={styles.textarea}
               value={projectInstructions}
               onChange={(event) => setProjectInstructions(event.target.value)}
               rows={3}
               maxLength={4000}
+              placeholder="Custom instructions applied to every chat in this project."
             />
           </label>
           {projectError ? <p className={styles.error}>{projectError}</p> : null}
         </div>
+      </Modal>
+
+      <Modal
+        open={Boolean(pendingDeleteProject)}
+        onClose={() => setPendingDeleteProject(null)}
+        title="Delete project"
+        footer={
+          <>
+            <Button variant="ghost" onClick={() => setPendingDeleteProject(null)}>
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              loading={deleteProject.isPending}
+              onClick={() => void confirmDeleteProject()}
+            >
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p>
+          Delete <strong>{pendingDeleteProject?.name}</strong>? Its chats and documents stay in the
+          workspace; they are just no longer grouped under the project.
+        </p>
+        {projectDeleteError ? <p className={styles.error}>{projectDeleteError}</p> : null}
       </Modal>
     </div>
   );
