@@ -3,9 +3,11 @@
 import { useState } from "react";
 
 import { McpServersPanel } from "@/components/mcp-servers-panel";
-import { Button, Card, Switch } from "@/components/ui";
+import { Button, Card, Select, Switch } from "@/components/ui";
 import { useMe } from "@/lib/queries/auth";
+import { useReindexStatus, useStartReindex } from "@/lib/queries/rag";
 import { useSettings, useUpdateSetting } from "@/lib/queries/settings";
+import { useWorkspaces } from "@/lib/queries/workspaces";
 import type { SettingValue } from "@/lib/types";
 
 import styles from "./page.module.css";
@@ -98,6 +100,83 @@ export default function SettingsPage() {
       <div className={styles.section}>
         <McpServersPanel enabled={Boolean(settings?.["features.mcp"])} />
       </div>
+
+      <div className={styles.section}>
+        <SemanticIndexCard enabled={Boolean(settings?.["features.vector_rag"])} />
+      </div>
     </div>
+  );
+}
+
+function SemanticIndexCard({ enabled }: { enabled: boolean }) {
+  const { data: workspaces = [] } = useWorkspaces();
+  const startReindex = useStartReindex();
+  const [scope, setScope] = useState("");
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const { data: status } = useReindexStatus(jobId);
+
+  async function handleReindex() {
+    setError(null);
+    try {
+      const job = await startReindex.mutateAsync(scope || null);
+      setJobId(job.job_id);
+    } catch {
+      setError("Could not start the reindex job.");
+    }
+  }
+
+  const jobFinished = status?.status === "completed" || status?.status === "failed";
+
+  return (
+    <Card
+      header={
+        <div className={styles.headerRow}>
+          <span>Semantic index</span>
+        </div>
+      }
+    >
+      {!enabled ? (
+        <p className={styles.notice}>
+          Semantic retrieval is off. Enable <code>features.vector_rag</code>, the{" "}
+          <code>qdrant</code> compose profile, and an embedding-capable LLM key first.
+        </p>
+      ) : (
+        <>
+          <p className={styles.notice}>
+            Embed all completed documents so semantic search covers uploads made before the feature
+            was enabled. Runs in the background.
+          </p>
+          <div className={styles.reindexRow}>
+            <Select
+              label="Scope"
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: "", label: "All workspaces" },
+                ...workspaces.map((workspace) => ({
+                  value: workspace.id,
+                  label: workspace.name,
+                })),
+              ]}
+            />
+            <Button
+              loading={startReindex.isPending}
+              disabled={Boolean(jobId && !jobFinished)}
+              onClick={() => void handleReindex()}
+            >
+              Reindex
+            </Button>
+          </div>
+          {status ? (
+            <p className={styles.notice}>
+              Job {status.job_id.slice(0, 8)}: <strong>{status.status}</strong>
+              {status.error ? ` - ${status.error}` : ""}
+            </p>
+          ) : null}
+          {error ? <p className={styles.notice}>{error}</p> : null}
+        </>
+      )}
+    </Card>
   );
 }

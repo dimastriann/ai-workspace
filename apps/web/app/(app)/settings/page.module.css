@@ -104,3 +104,21 @@
     min-height: 44px;
   }
 }
+
+.headerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reindexRow {
+  display: flex;
+  align-items: flex-end;
+  gap: 12px;
+  margin: 10px 0;
+}
+
+.reindexRow > :first-child {
+  flex: 1;
+}
