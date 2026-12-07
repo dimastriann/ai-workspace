@@ -10,6 +10,8 @@ import asyncio
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
+
 from app.config import settings as app_settings
 from app.services.agent_provider import openai_client
 from app.services.settings_service import settings_service
@@ -85,6 +87,58 @@ class VectorService:
         except Exception:
             return False
 
+    async def reindex(
+        self, db: Any, workspace_id: UUID | None = None
+    ) -> dict[str, int]:
+        """Embed every completed document's chunks. Returns counts.
+
+        Used to backfill the vector index for documents ingested before the
+        feature was enabled, or after the embedding model changed.
+        """
+        from app.models.database import Document, DocumentChunk
+
+        statement = select(
+            Document.id, Document.workspace_id, Document.project_id
+        ).where(Document.status == "completed")
+        if workspace_id is not None:
+            statement = statement.where(Document.workspace_id == workspace_id)
+        documents = (await db.execute(statement)).all()
+
+        indexed_docs = 0
+        indexed_chunks = 0
+        for document_id, document_workspace, project_id in documents:
+            chunk_rows = (
+                await db.execute(
+                    select(DocumentChunk.id, DocumentChunk.content).where(
+                        DocumentChunk.document_id == document_id
+                    )
+                )
+            ).all()
+            if not chunk_rows:
+                continue
+            indexed = await self.index_chunks(
+                document_workspace,
+                document_id,
+                [(row.id, row.content) for row in chunk_rows],
+                db,
+                project_id=project_id,
+            )
+            if indexed:
+                indexed_docs += 1
+                indexed_chunks += len(chunk_rows)
+
+        if documents and indexed_docs == 0:
+            raise RuntimeError(
+                "Reindex failed: no documents could be embedded; verify the "
+                "embedding model key and Qdrant availability"
+            )
+
+        return {
+            "documents": indexed_docs,
+            "chunks": indexed_chunks,
+            "skipped": len(documents) - indexed_docs,
+        }
+
     async def remove_document(self, document_id: UUID) -> None:
         """Best-effort removal of a document's points."""
         try:
@@ -138,16 +192,35 @@ class VectorService:
 
     @staticmethod
     async def _ensure_collection(client: Any) -> None:
+        """Create the collection, recreating it when the vector size changed."""
         from qdrant_client import models
 
-        if not await client.collection_exists(COLLECTION):
-            await client.create_collection(
-                collection_name=COLLECTION,
-                vectors_config=models.VectorParams(
-                    size=app_settings.embedding_dimension,
-                    distance=models.Distance.COSINE,
-                ),
-            )
+        size = app_settings.embedding_dimension
+        if await client.collection_exists(COLLECTION):
+            current = await VectorService._collection_size(client)
+            if current is None or current == size:
+                # Unknown size: never destroy an index we cannot inspect.
+                return
+            # The embedding model/dimension changed; stale vectors are useless.
+            await client.delete_collection(COLLECTION)
+        await client.create_collection(
+            collection_name=COLLECTION,
+            vectors_config=models.VectorParams(
+                size=size,
+                distance=models.Distance.COSINE,
+            ),
+        )
+
+    @staticmethod
+    async def _collection_size(client: Any) -> int | None:
+        try:
+            info = await client.get_collection(COLLECTION)
+            vectors = info.config.params.vectors
+            if isinstance(vectors, dict):
+                vectors = next(iter(vectors.values()))
+            return int(vectors.size)
+        except Exception:
+            return None
 
     @staticmethod
     def _document_filter(document_id: UUID) -> dict[str, Any]:
