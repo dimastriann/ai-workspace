@@ -4,6 +4,7 @@ AI Workspace API — Dependency Injection
 Shared FastAPI dependencies for settings, database sessions, and auth.
 """
 
+import uuid
 from collections.abc import Awaitable, Callable
 
 from fastapi import Depends, HTTPException, Request, status
@@ -68,4 +69,33 @@ async def require_same_origin(request: Request) -> None:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Invalid request origin",
+        )
+
+
+async def can_access_workspace(
+    user: User, workspace_id: uuid.UUID, db: AsyncSession
+) -> bool:
+    """Admins access every workspace; others need a membership row."""
+    from sqlalchemy import select
+
+    from app.models.database import WorkspaceMember
+
+    if user.role == Role.ADMIN:
+        return True
+    member = await db.scalar(
+        select(WorkspaceMember.id).where(
+            WorkspaceMember.workspace_id == workspace_id,
+            WorkspaceMember.user_id == user.id,
+        )
+    )
+    return member is not None
+
+
+async def require_workspace_access(
+    user: User, workspace_id: uuid.UUID, db: AsyncSession
+) -> None:
+    """Raise 404 (not 403) so non-members cannot enumerate workspaces."""
+    if not await can_access_workspace(user, workspace_id, db):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found"
         )

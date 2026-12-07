@@ -45,6 +45,10 @@ class McpValidationError(Exception):
     """An MCP server configuration is invalid."""
 
 
+class WorkspaceValidationError(Exception):
+    """A workspace membership operation is invalid."""
+
+
 class ProjectNotFoundError(Exception):
     """The requested chat project does not exist."""
 

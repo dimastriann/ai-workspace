@@ -6,7 +6,8 @@ from pathlib import Path
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.database import Document, Workspace
+from app.models.database import Document, Workspace, WorkspaceMember
+from app.services.auth_service import auth_service
 
 
 async def test_list_workspaces_with_documents(
@@ -14,6 +15,11 @@ async def test_list_workspaces_with_documents(
 ) -> None:
     workspace = Workspace(id=uuid.uuid4(), name="Test Workspace")
     db_session.add(workspace)
+    await db_session.commit()
+
+    member = await auth_service.get_user_by_email("member@example.com", db_session)
+    assert member is not None
+    db_session.add(WorkspaceMember(workspace_id=workspace.id, user_id=member.id))
     await db_session.commit()
 
     db_session.add(

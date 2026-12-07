@@ -26,3 +26,18 @@ class WorkspaceResponse(BaseModel):
     document_count: int = 0
     created_at: datetime
     updated_at: datetime
+
+
+class WorkspaceMemberAdd(BaseModel):
+    """Grant a user access to a workspace."""
+
+    email: str = Field(..., min_length=3, max_length=320)
+
+
+class WorkspaceMemberResponse(BaseModel):
+    """A user with access to a workspace."""
+
+    user_id: str
+    email: str
+    role: str
+    created_at: datetime
