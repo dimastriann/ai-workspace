@@ -29,7 +29,11 @@ from app.core.errors import (
     FileTooLargeError,
     UnsupportedFileTypeError,
 )
-from app.dependencies import require_member, require_same_origin
+from app.dependencies import (
+    require_member,
+    require_same_origin,
+    require_workspace_access,
+)
 from app.models.chat import (
     ChatAttachmentResponse,
     ChatBranchRequest,
@@ -411,7 +415,7 @@ async def choose_branch(
 async def chat_stream(
     request: ChatMessageRequest,
     db: AsyncSession = Depends(get_db_session),
-    _user: User = Depends(require_member),
+    user: User = Depends(require_member),
 ):
     """
     Streaming chat endpoint.
@@ -422,11 +426,14 @@ async def chat_stream(
     workspace_id_uuid = UUID(request.workspace_id) if request.workspace_id else None
     project_id_uuid = UUID(request.project_id) if request.project_id else None
 
+    if workspace_id_uuid is not None:
+        await require_workspace_access(user, workspace_id_uuid, db)
+
     session = await chat_service.get_or_create_session(
         session_id_uuid,
         workspace_id_uuid,
         db,
-        user_id=_user.id,
+        user_id=user.id,
         model=request.model,
         project_id=project_id_uuid,
     )
@@ -454,7 +461,7 @@ async def chat_stream(
             workspace_id=workspace_id_uuid,
             db=db,
             context=context,
-            user_id=_user.id,
+            user_id=user.id,
             disabled_mcp_tools=request.disabled_mcp_tools,
             model=request.model,
             attachment_ids=request.attachment_ids,

@@ -13,6 +13,7 @@ from app.models.database import AgentRun, AgentStep, Workspace
 from app.models.enums import Role
 from app.services.agent_provider import ProviderEvent
 from app.services.auth_service import auth_service
+from tests.conftest import grant_workspace_access
 
 
 class FakeProvider:
@@ -33,6 +34,7 @@ async def _workspace(db_session: AsyncSession) -> Workspace:
     workspace = Workspace(id=uuid.uuid4(), name="Workflow Test")
     db_session.add(workspace)
     await db_session.commit()
+    await grant_workspace_access(db_session, workspace.id)
     return workspace
 
 

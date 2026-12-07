@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.database import get_db_session
-from app.dependencies import require_member
+from app.dependencies import require_member, require_workspace_access
 from app.models.agent import (
     AgentRunDetail,
     AgentRunRequest,
@@ -43,6 +43,7 @@ async def start_run(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Workspace not found"
         )
+    await require_workspace_access(user, data.workspace_id, db)
 
     skill = skill_registry.get(data.skill) if data.skill else None
     if data.skill and skill is None:

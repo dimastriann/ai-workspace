@@ -1,5 +1,6 @@
 """Chat project endpoints, scoped to workspaces."""
 
+import uuid
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
@@ -7,7 +8,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db_session
 from app.core.errors import ProjectNotFoundError, ProjectValidationError
-from app.dependencies import require_member, require_same_origin, require_viewer
+from app.dependencies import (
+    require_member,
+    require_same_origin,
+    require_viewer,
+    require_workspace_access,
+)
 from app.models.database import User
 from app.models.project import ProjectCreate, ProjectResponse, ProjectUpdate
 from app.services.audit_service import audit_service
@@ -38,6 +44,7 @@ async def list_projects(
     _user: User = Depends(require_viewer),
 ) -> list[ProjectResponse]:
     """List projects in a workspace."""
+    await require_workspace_access(_user, workspace_id, db)
     projects = await project_service.list_projects(workspace_id, db)
     counts = await project_service.counts([project.id for project in projects], db)
     return [_response(project, counts[project.id]) for project in projects]
@@ -52,6 +59,14 @@ async def create_project(
     _: None = Depends(require_same_origin),
 ) -> ProjectResponse:
     """Create a project in a workspace."""
+    try:
+        scope = uuid.UUID(data.workspace_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid workspace id",
+        ) from exc
+    await require_workspace_access(user, scope, db)
     try:
         project = await project_service.create_project(data, user, db)
     except ProjectValidationError as exc:
@@ -80,6 +95,13 @@ async def update_project(
     _: None = Depends(require_same_origin),
 ) -> ProjectResponse:
     """Update a project."""
+    try:
+        existing = await project_service.get_project(project_id, db)
+    except ProjectNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    await require_workspace_access(user, existing.workspace_id, db)
     try:
         project = await project_service.update_project(project_id, data, db)
     except ProjectNotFoundError as exc:
@@ -111,6 +133,13 @@ async def delete_project(
     _: None = Depends(require_same_origin),
 ):
     """Delete a project; its sessions and documents stay in the workspace."""
+    try:
+        existing = await project_service.get_project(project_id, db)
+    except ProjectNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    await require_workspace_access(user, existing.workspace_id, db)
     try:
         project = await project_service.delete_project(project_id, db)
     except ProjectNotFoundError as exc:

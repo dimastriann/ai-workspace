@@ -6,6 +6,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.database import Workspace
+from tests.conftest import grant_workspace_access
 
 
 async def test_agent_runs_require_auth(client: AsyncClient) -> None:
@@ -36,6 +37,7 @@ async def test_start_run_rejects_unknown_skill(
     workspace = Workspace(id=uuid.uuid4(), name="Test")
     db_session.add(workspace)
     await db_session.commit()
+    await grant_workspace_access(db_session, workspace.id)
 
     response = await member_client.post(
         "/api/agents/runs",

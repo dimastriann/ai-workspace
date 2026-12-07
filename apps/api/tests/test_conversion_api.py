@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.database import Document, Workspace
 from app.tasks import worker
 from app.tasks.conversion import process_conversion
+from tests.conftest import grant_workspace_access
 
 
 async def _upload(client: AsyncClient, workspace_id: uuid.UUID) -> str:
@@ -28,6 +29,7 @@ async def _create_workspace(db_session: AsyncSession) -> Workspace:
     workspace = Workspace(id=uuid.uuid4(), name="Test Workspace")
     db_session.add(workspace)
     await db_session.commit()
+    await grant_workspace_access(db_session, workspace.id)
     return workspace
 
 

@@ -36,7 +36,11 @@ from app.core.errors import (
     UnsupportedFileTypeError,
     WorkspaceNotFoundError,
 )
-from app.dependencies import require_member, require_viewer
+from app.dependencies import (
+    require_member,
+    require_viewer,
+    require_workspace_access,
+)
 from app.models.conversion import ConversionRequest, ConversionResponse
 from app.models.database import Document, DocumentConversion, User
 from app.models.document import DocumentMetadata, DocumentUploadResponse
@@ -85,6 +89,19 @@ def _document_metadata(document: Document) -> DocumentMetadata:
         created_at=document.created_at,
         updated_at=document.updated_at,
     )
+
+
+async def _require_document_access(
+    document_id: UUID, user: User, db: AsyncSession
+) -> Document:
+    """Load a document and ensure the user can access its workspace."""
+    document = await db.get(Document, document_id)
+    if document is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Document not found"
+        )
+    await require_workspace_access(user, document.workspace_id, db)
+    return document
 
 
 async def _latest_conversion(
@@ -146,12 +163,13 @@ async def upload_document(
     folder_id: UUID | None = Form(None),
     project_id: UUID | None = Form(None),
     db: AsyncSession = Depends(get_db_session),
-    _user: User = Depends(require_member),
+    user: User = Depends(require_member),
 ):
     """
     Upload a document to a specific workspace.
     Triggers asynchronous parsing and indexing.
     """
+    await require_workspace_access(user, workspace_id, db)
     try:
         db_doc = await document_service.upload_document(
             workspace_id, file, db, folder_id, project_id
@@ -197,9 +215,10 @@ async def upload_document(
 async def list_documents(
     workspace_id: UUID,
     db: AsyncSession = Depends(get_db_session),
-    _user: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ):
     """List all documents in a workspace."""
+    await require_workspace_access(user, workspace_id, db)
     docs = await document_service.get_workspace_documents(workspace_id, db)
     return [_document_metadata(d) for d in docs]
 
@@ -212,6 +231,7 @@ async def delete_document(
     user: User = Depends(require_member),
 ) -> Response:
     """Delete a document, its chunks, and its stored files."""
+    await _require_document_access(document_id, user, db)
     try:
         document = await document_service.delete_document(document_id, db)
     except DocumentNotFoundError as exc:
@@ -239,6 +259,7 @@ async def move_document(
     user: User = Depends(require_member),
 ) -> DocumentMetadata:
     """Move a document to a folder, or to the workspace root."""
+    await _require_document_access(document_id, user, db)
     try:
         document = await folder_service.move_document(document_id, data.folder_id, db)
     except DocumentNotFoundError as exc:
@@ -274,11 +295,7 @@ async def convert_document(
     user: User = Depends(require_member),
 ) -> ConversionResponse:
     """Queue a document conversion."""
-    document = await db.get(Document, document_id)
-    if document is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Document not found"
-        )
+    document = await _require_document_access(document_id, user, db)
 
     conversion = DocumentConversion(
         document_id=document.id,
@@ -314,9 +331,10 @@ async def convert_document(
 async def get_conversion(
     document_id: UUID,
     db: AsyncSession = Depends(get_db_session),
-    _user: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ) -> ConversionResponse:
     """Return the latest conversion for a document."""
+    await _require_document_access(document_id, user, db)
     conversion = await _latest_conversion(document_id, db)
     if conversion is None:
         raise HTTPException(
@@ -329,9 +347,10 @@ async def get_conversion(
 async def download_markdown(
     document_id: UUID,
     db: AsyncSession = Depends(get_db_session),
-    _user: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ) -> FileResponse:
     """Download the converted Markdown file."""
+    await _require_document_access(document_id, user, db)
     document, conversion = await _completed_conversion(document_id, db)
     markdown_path = _conversion_file(conversion.markdown_path)
     return FileResponse(
@@ -345,9 +364,10 @@ async def download_markdown(
 async def download_json(
     document_id: UUID,
     db: AsyncSession = Depends(get_db_session),
-    _user: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ) -> FileResponse:
     """Download the converted JSON file."""
+    await _require_document_access(document_id, user, db)
     document, conversion = await _completed_conversion(document_id, db)
     json_path = _conversion_file(conversion.json_path)
     return FileResponse(
@@ -361,9 +381,10 @@ async def download_json(
 async def download_markdown_zip(
     document_id: UUID,
     db: AsyncSession = Depends(get_db_session),
-    _user: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ) -> Response:
     """Download the Markdown file plus extracted images as a ZIP."""
+    await _require_document_access(document_id, user, db)
     document, conversion = await _completed_conversion(document_id, db)
     markdown_path = _conversion_file(conversion.markdown_path)
 

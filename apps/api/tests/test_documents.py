@@ -9,6 +9,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.database import Document, Workspace
+from tests.conftest import grant_workspace_access
 
 
 @pytest.mark.asyncio
@@ -27,6 +28,7 @@ async def test_list_documents_normalizes_legacy_type(
     workspace_id = uuid.uuid4()
     db_session.add(Workspace(id=workspace_id, name="Test Workspace"))
     await db_session.commit()
+    await grant_workspace_access(db_session, workspace_id)
 
     db_session.add(
         Document(

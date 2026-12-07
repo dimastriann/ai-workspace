@@ -7,12 +7,14 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.database import ChatSession, Document, Workspace
+from tests.conftest import grant_workspace_access
 
 
 async def _make_workspace(db: AsyncSession) -> Workspace:
     workspace = Workspace(id=uuid.uuid4(), name="WS")
     db.add(workspace)
     await db.commit()
+    await grant_workspace_access(db, workspace.id)
     return workspace
 
 

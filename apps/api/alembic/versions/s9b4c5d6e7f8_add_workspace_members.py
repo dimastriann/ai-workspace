@@ -66,9 +66,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     """Remove workspace membership."""
-    op.drop_index(
-        op.f("ix_workspace_members_user_id"), table_name="workspace_members"
-    )
+    op.drop_index(op.f("ix_workspace_members_user_id"), table_name="workspace_members")
     op.drop_index(
         op.f("ix_workspace_members_workspace_id"), table_name="workspace_members"
     )

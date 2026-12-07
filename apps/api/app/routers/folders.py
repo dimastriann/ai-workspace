@@ -12,13 +12,30 @@ from app.core.errors import (
     FolderNotFoundError,
     WorkspaceNotFoundError,
 )
-from app.dependencies import require_member, require_viewer
+from app.dependencies import (
+    require_member,
+    require_viewer,
+    require_workspace_access,
+)
 from app.models.database import DocumentFolder, User
 from app.models.folder import FolderCreate, FolderResponse, FolderTree, FolderUpdate
 from app.services.audit_service import audit_service
 from app.services.folder_service import folder_service
 
 router = APIRouter()
+
+
+async def _require_folder_access(
+    folder_id: UUID, user: User, db: AsyncSession
+) -> DocumentFolder:
+    """Load a folder and ensure the user can access its workspace."""
+    folder = await db.get(DocumentFolder, folder_id)
+    if folder is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Folder not found"
+        )
+    await require_workspace_access(user, folder.workspace_id, db)
+    return folder
 
 
 def _folder_response(folder: DocumentFolder) -> FolderResponse:
@@ -36,9 +53,10 @@ def _folder_response(folder: DocumentFolder) -> FolderResponse:
 async def list_folders(
     workspace_id: UUID,
     db: AsyncSession = Depends(get_db_session),
-    _user: User = Depends(require_viewer),
+    user: User = Depends(require_viewer),
 ) -> list[FolderTree]:
     """Return the folder tree for a workspace."""
+    await require_workspace_access(user, workspace_id, db)
     try:
         return await folder_service.list_folders(workspace_id, db)
     except WorkspaceNotFoundError as exc:
@@ -55,6 +73,7 @@ async def create_folder(
     user: User = Depends(require_member),
 ) -> FolderResponse:
     """Create a folder in a workspace."""
+    await require_workspace_access(user, data.workspace_id, db)
     try:
         folder = await folder_service.create_folder(data, db)
     except WorkspaceNotFoundError as exc:
@@ -90,6 +109,7 @@ async def update_folder(
     user: User = Depends(require_member),
 ) -> FolderResponse:
     """Rename or move a folder."""
+    await _require_folder_access(folder_id, user, db)
     try:
         folder = await folder_service.update_folder(folder_id, data, db)
     except FolderNotFoundError as exc:
@@ -124,6 +144,7 @@ async def delete_folder(
     user: User = Depends(require_member),
 ) -> Response:
     """Delete a folder; optionally move its contents to the parent first."""
+    await _require_folder_access(folder_id, user, db)
     try:
         folder = await folder_service.delete_folder(folder_id, strategy, db)
     except FolderNotFoundError as exc:

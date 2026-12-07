@@ -13,7 +13,7 @@ from app.core.errors import (
     WorkflowValidationError,
     WorkspaceNotFoundError,
 )
-from app.dependencies import require_member
+from app.dependencies import require_member, require_workspace_access
 from app.models.database import AgentRun, User, Workflow
 from app.models.workflow import (
     WorkflowCreate,
@@ -66,6 +66,7 @@ async def list_workflows(
     user: User = Depends(require_member),
 ) -> list[WorkflowSummary]:
     """List the current user's workflows in a workspace."""
+    await require_workspace_access(user, workspace_id, db)
     try:
         workflows = await workflow_service.list_workflows(workspace_id, user, db)
     except WorkspaceNotFoundError as exc:
@@ -83,6 +84,7 @@ async def create_workflow(
     user: User = Depends(require_member),
 ) -> WorkflowDetail:
     """Create a workflow with ordered steps."""
+    await require_workspace_access(user, data.workspace_id, db)
     try:
         workflow = await workflow_service.create_workflow(data, user, db)
     except WorkspaceNotFoundError as exc:
@@ -118,6 +120,7 @@ async def get_workflow(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
+    await require_workspace_access(user, workflow.workspace_id, db)
     return _detail(workflow)
 
 
@@ -140,6 +143,7 @@ async def update_workflow(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)
         ) from exc
+    await require_workspace_access(user, workflow.workspace_id, db)
 
     await audit_service.record(
         db,
@@ -166,6 +170,7 @@ async def delete_workflow(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
+    await require_workspace_access(user, workflow.workspace_id, db)
 
     await audit_service.record(
         db,
@@ -192,6 +197,7 @@ async def start_workflow_run(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
         ) from exc
+    await require_workspace_access(user, workflow.workspace_id, db)
 
     run = AgentRun(
         id=uuid4(),

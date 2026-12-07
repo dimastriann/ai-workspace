@@ -19,7 +19,7 @@ from app.config import settings as app_settings
 from app.core.database import get_db_session
 from app.core.rate_limit import rate_limiter
 from app.main import app
-from app.models.database import Base
+from app.models.database import Base, WorkspaceMember
 from app.models.enums import Role
 from app.services.auth_service import auth_service
 
@@ -142,3 +142,19 @@ def reset_rate_limits(monkeypatch: pytest.MonkeyPatch):
     rate_limiter.reset()
     yield
     rate_limiter.reset()
+
+
+async def grant_workspace_access(
+    db_session: AsyncSession,
+    workspace_id,
+    email: str = MEMBER_EMAIL,
+) -> None:
+    """Give a test user membership so workspace endpoints allow access.
+
+    No-op when the user does not exist in the test database.
+    """
+    user = await auth_service.get_user_by_email(email, db_session)
+    if user is None:
+        return
+    db_session.add(WorkspaceMember(workspace_id=workspace_id, user_id=user.id))
+    await db_session.commit()
