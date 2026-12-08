@@ -108,7 +108,7 @@ jobs:
         run: pnpm --filter web exec playwright install --with-deps chromium
 
       - name: Run smoke tests
-        run: pnpm --filter web exec playwright test e2e/smoke.spec.ts
+        run: pnpm --filter web exec playwright test
 
       - name: Dump stack logs
         if: failure()
