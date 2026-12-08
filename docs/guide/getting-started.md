@@ -97,6 +97,9 @@ Open <http://localhost:3000> and sign in with the bootstrap admin.
 # Semantic retrieval (embeddings + Qdrant), Rust parser, Redis accelerator
 docker compose --profile optional up -d qdrant parser redis
 
+# High-fidelity PDF/DOCX conversion (set DOCLING_URL=http://docling:5001)
+docker compose --profile docling up -d docling
+
 # Browser IDE (admin only) and terminal (member and above)
 docker compose --profile runtime up -d
 ```

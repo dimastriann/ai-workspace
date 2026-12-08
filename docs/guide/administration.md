@@ -17,6 +17,7 @@ masked fields. Every change is audited.
 | `features.mcp` | off | MCP tools in chat, agents, and workflows |
 | `features.mcp_stdio` | off | Local stdio MCP servers |
 | `features.vector_rag` | off | Semantic retrieval via Qdrant + embeddings |
+| `features.docling` | off | High-fidelity PDF/DOCX conversion through an optional docling-serve instance (`DOCLING_URL`) |
 | `features.terminal` | off | Browser terminal (member and above) |
 | `features.code_server` | off | Browser IDE (admin only) |
 | `features.qdrant` / `features.redis` | off | Service-availability markers for optional infrastructure |
@@ -88,6 +89,18 @@ status. Embedding dimensions are tracked: if the model changes, the collection i
 recreated during the next reindex.
 
 ![Semantic index card](../assets/screenshots/semantic-index.png)
+
+## Docling conversion
+
+Optional high-fidelity conversion for PDFs and DOCX files:
+
+1. Start the service: `docker compose --profile docling up -d`.
+2. Set `DOCLING_URL=http://docling:5001` in `.env` (add `DOCLING_API_KEY` if the
+   service requires one) and restart `api` and `worker`.
+3. Enable `features.docling` above.
+
+Conversions that request **image extraction** continue to use the local converter; text
+conversions go through Docling with automatic fallback on any error.
 
 ## MCP servers
 

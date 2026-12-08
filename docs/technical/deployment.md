@@ -23,6 +23,7 @@ Open http://localhost:3000 and sign in with the bootstrap admin.
 
 ```bash
 docker compose --profile optional up -d qdrant parser redis
+docker compose --profile docling up -d docling
 ```
 
 The core app runs without them. Retrieval falls back to Postgres FTS, parsing
@@ -37,6 +38,8 @@ falls back to Python, and Redis is only an accelerator.
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | Bootstrap admin on startup |
 | `API_BASE_URL` | BFF → FastAPI base URL (`http://api:8000` in compose) |
 | `MAX_UPLOAD_MB` | Upload size limit |
+| `DOCLING_URL` / `DOCLING_API_KEY` | Optional docling-serve endpoint and key |
+| `DOCLING_URL` / `DOCLING_API_KEY` | Optional docling-serve endpoint and key |
 | `ALLOWED_UPLOAD_EXTENSIONS` | Comma-separated allowlist |
 | `RATE_LIMIT_*` | Sliding-window limits |
 | `LOG_LEVEL` / `LOG_JSON` | Logging |

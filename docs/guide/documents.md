@@ -54,8 +54,18 @@ Choosing a conversion queues a worker job. When it completes, the row menu expos
 - **Download Markdown + images** — a ZIP with `document.md`, `document.json`, and an
   `assets/` folder.
 
-Conversion is best-effort for complex PDFs; layout fidelity is a documented limitation.
-The optional Docling profile can improve PDF conversion when enabled.
+Conversion is best-effort for complex PDFs with the built-in converter. You can opt into
+**Docling** for higher-fidelity Markdown:
+
+```bash
+docker compose --profile docling up -d
+# .env: DOCLING_URL=http://docling:5001 (optionally DOCLING_API_KEY)
+```
+
+Then enable `features.docling` in Settings. When it is on and reachable, PDF and DOCX
+files are converted through docling-serve (text-output conversions without image
+extraction). Any failure falls back to the local converter automatically, so conversions
+never fail because of Docling.
 
 ## Deleting
 
