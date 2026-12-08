@@ -1,6 +1,7 @@
 site_name: AI Workspace
 site_description: AI Workspace — chat, retrieval over your documents, agents, workflows, MCP tools, and an optional browser IDE.
 site_url: https://dimastriann.github.io/ai-workspace/
+copyright: MIT License · AI Workspace
 repo_url: https://github.com/dimastriann/ai-workspace
 repo_name: dimastriann/ai-workspace
 edit_uri: edit/main/docs/
