@@ -78,7 +78,7 @@ test("smoke: login, workspace, ingestion, project, chat, members", async ({ page
   // so the turn ends with an error event; the pipe must still work).
   await page.getByPlaceholder("Message AI Workspace...").fill("hello from smoke");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect(page.getByText("hello from smoke")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("hello from smoke").first()).toBeVisible({ timeout: 20_000 });
   // While streaming the Send button becomes Stop; it returns when the turn ends.
   await expect
     .poll(async () => page.getByRole("button", { name: "Send", exact: true }).isVisible(), {
