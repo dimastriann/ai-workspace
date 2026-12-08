@@ -1,88 +1,100 @@
-# MCP servers
+# MCP internals
 
-AI Workspace can expose tools from remote **Model Context Protocol** servers to agents and
-workflows. MCP is optional, admin-managed, and disabled by default.
+How MCP support is implemented. For setup and usage see [MCP servers](../guide/mcp.md).
 
-## Enable
+## Components
 
-1. Sign in as an admin.
-2. Open **Settings**.
-3. Enable `features.mcp`.
-4. Under **MCP servers**, add a server and run **Test** to discover its tools.
+| Piece | Location | Responsibility |
+|---|---|---|
+| `mcp_service` | `apps/api/app/services/mcp_service.py` | Config validation, discovery cache, tool calls, tool specs for agents |
+| `mcp_oauth_service` | `apps/api/app/services/mcp_oauth_service.py` | Discovery, dynamic client registration, PKCE flow, token storage/refresh |
+| Router | `apps/api/app/routers/mcp.py` | Admin CRUD, test/reconnect, status, OAuth endpoints |
+| DB | `mcp_servers` | Transport, target, encrypted secrets, discovery status, per-tool disables |
 
-## Supported transports
+## Transports
 
-| Transport | Use |
-| --- | --- |
-| Streamable HTTP | Recommended for hosted MCP endpoints (GitHub, Atlassian, etc.) |
-| HTTP + SSE | Legacy MCP endpoints that expose an SSE event stream |
-| Local process (stdio) | Local MCP servers spawned by the API process |
+| Transport | SDK path | Notes |
+|---|---|---|
+| Streamable HTTP | `create_mcp_http_client` + `streamable_http_client` | Default for hosted servers |
+| HTTP + SSE | `sse_client` | Legacy endpoints |
+| stdio | `stdio_client` + `StdioServerParameters` | Spawns argv inside the API container; env = default environment merged with the encrypted config |
 
-## Configuration
+Every operation is wrapped in `asyncio.timeout(config.timeout_seconds)` and opens a fresh
+`ClientSession` with `initialize()` before listing or calling tools.
 
-- **Name:** unique label used to namespace tools (`mcp__<name>__<tool>`).
-- **URL:** absolute HTTP(S) endpoint (remote transports). HTTPS is required outside
-  development.
-- **Command:** stdio transport only — a JSON array of argv strings, for example
-  `["uvx", "mcp-server-git", "--repository", "/home/coder/workspace"]`.
-- **Environment:** stdio transport only — optional JSON object merged over a minimal
-  default environment. Values are encrypted at rest and never returned by the API; only
-  variable names are shown.
-- **Headers:** remote transports only — optional JSON object, usually
-  `{"Authorization": "Bearer <token>"}`. Values are encrypted at rest and never returned
-  by the API; only header names are shown.
-- **Timeout:** per connect/list/call timeout, 1–60 seconds.
-- **Enabled:** disabled servers contribute no tools.
-- **Tools:** all discovered tools are enabled by default; disable individual tools from the
-  **Test** dialog.
+## Discovery and caching
 
-## OAuth for remote servers
+- `discover()` connects, calls `list_tools()`, and returns tool name/description/schema.
+- Results are cached in-process per server for **60 seconds**
+  (`CACHE_TTL_SECONDS`). Cache is cleared on update/delete.
+- Failing servers are skipped: a broken MCP endpoint never blocks chat or agents.
+- `test`/`reconnect` persist `last_status`, `last_error`, and `last_checked_at` and
+  refresh the cache.
 
-Remote MCP servers that require user authorization use the MCP authorization flow:
+## Tools in chat, agents, and workflows
 
-1. Click **Connect OAuth** on a remote server. The app discovers the server's
-   authorization server, registers itself dynamically (RFC 7591), and opens a popup with
-   the authorization URL (authorization code + PKCE).
-2. Approve access at the provider; the popup redirects to the app and closes itself.
-3. Tokens are stored encrypted on the server row and sent as Bearer credentials on MCP
-   calls. Access tokens are refreshed proactively near expiry.
-4. **Disconnect OAuth** removes the stored tokens.
+- Tools are namespaced `mcp__<server_slug>__<tool_slug>` to avoid collisions.
+- `list_tool_specs()` returns enabled tools when `features.mcp` is on; entries are merged
+  with built-in tools for chat, agent runs, and workflow runs.
+- Disabled tools are filtered per server; stdio servers are hidden entirely while
+  `features.mcp_stdio` is off.
+- Tool output is flattened to text and truncated to 8000 characters; errors are prefixed
+  with `MCP tool error:`.
+- The model receives each enabled tool's JSON schema; large tool sets increase prompt
+  size — disable tools you do not need.
 
-Manual static credentials still work: an `Authorization` header set by the admin always
-takes precedence over OAuth tokens.
+## OAuth implementation
 
-## Using MCP in chat
+The flow follows the MCP authorization spec:
 
-Type `/mcp` in AI Chat to open the MCP panel. It shows configured servers, connection
-status, and discovered tools.
+1. **Discovery** — `GET {origin}/.well-known/oauth-protected-resource` for the resource
+   metadata, then `/.well-known/oauth-authorization-server` on the issuer for endpoints.
+2. **Dynamic client registration** — `client_name: "AI Workspace"`, the BFF callback URL
+   as `redirect_uri`, `grant_types: [authorization_code, refresh_token]`,
+   `token_endpoint_auth_method: none` (PKCE public client).
+3. **Authorization** — `response_type=code`, `state`, and an S256 PKCE challenge. State
+   is random, expires after ten minutes, and is single-use.
+4. **Token exchange** — the callback endpoint (`/api/mcp/oauth/callback`) looks up the
+   pending state, exchanges the code at the issuer's token endpoint, and stores an
+   encrypted bundle on the server row:
 
-- Toggles apply to the **current chat session only**; a new chat resets them.
-- **Reconnect** refreshes discovery and is available to members.
-- Members can view status and tools; only admins can change global server configuration.
-- The panel never exposes auth header values.
+   ```json
+   {
+     "client_id": "...",
+     "client_secret": null,
+     "token_endpoint": "https://issuer/token",
+     "access_token": "...",
+     "refresh_token": "...",
+     "expires_at": 1793456789.0
+   }
+   ```
 
-## Behaviour
+5. **Use** — `_config()` merges `Authorization: Bearer <access_token>` into headers unless
+   the admin set an `Authorization` header explicitly (static headers win).
+6. **Refresh** — before discovery/tool listing, expired bundles (60-second margin) are
+   refreshed with the refresh-token grant; failures leave the server callable with the
+   stale token, which then surfaces a normal error.
 
-- Tools are namespaced per server to avoid collisions.
-- Chat, agent runs, and workflow runs merge built-in tools with enabled MCP tools.
-- Discovery is cached briefly; a failing server is skipped and never blocks core features.
-- Tool calls are truncated, bounded by the server timeout, and audited.
-- Tool output is treated as untrusted text.
+Callback behavior: the endpoint returns a small HTML page that closes the popup on
+success or failure. Audit events: `mcp.oauth_start`, `mcp.oauth_connect`,
+`mcp.oauth_disconnect`.
 
-## Security notes
+## Validation and security
 
-- Endpoints and tests are admin-only and same-origin protected.
-- URLs are validated; private, loopback, link-local, and reserved addresses are rejected
-  outside development.
-- Secrets are encrypted with the app secret and masked in API responses and logs.
-- stdio servers execute local processes inside the API container and are therefore gated
-  behind a separate `features.mcp_stdio` flag (off by default); commands are validated
-  argv lists run without a shell.
-- No Docker socket is involved.
+- URLs must be absolute HTTP(S); credentials in the URL are rejected.
+- Hostnames are resolved; loopback is allowed only in development, and
+  private/link-local/reserved/multicast addresses are rejected (SSRF guard).
+- stdio requires `features.mcp_stdio`; argv is validated (no null bytes, bounded count
+  and length) and executed without a shell.
+- Headers, environment, and OAuth bundles are Fernet-encrypted with the app secret and
+  masked in responses.
+- All configuration endpoints are admin-only and same-origin protected.
 
-## Troubleshooting
+## Failure modes
 
-- **Test fails:** check URL, auth headers, server availability, and timeout.
-- **No tools in agents:** confirm `features.mcp` is on, the server is enabled, and the
-  specific tools are not disabled.
-- **Tool name collisions:** names include the server name; rename the server if needed.
+| Symptom | Cause |
+|---|---|
+| Tools missing | Feature flag off, server disabled, all tools disabled, discovery error, or stdio flag off |
+| `last_error` after test | Unreachable URL, TLS/auth failure, invalid MCP handshake |
+| OAuth start fails | Issuer lacks dynamic registration or metadata |
+| Token refresh stops working | Refresh token revoked/expired; reconnect OAuth |

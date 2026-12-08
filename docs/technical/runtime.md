@@ -1,108 +1,90 @@
-# Runtime (optional IDE + terminal)
+# Runtime security
 
-The optional `runtime` compose profile provides a browser IDE (code-server) and browser
-terminal (ttyd). It is disabled by default and is never required by the core app.
+Deep dive for the optional IDE/terminal profile. For usage see
+[Runtime IDE and terminal](../guide/runtime.md).
 
-## Start
+## Containers
 
-```bash
-docker compose --profile runtime up -d
-# if you changed runtime build args, rebuild first:
-docker compose --profile runtime build runtime-ide runtime-terminal
+| Service | Image | User | Filesystem | Exposure |
+|---|---|---|---|---|
+| `runtime-init` | alpine | root, one-shot | chowns `api_uploads` to 1000:1000 | none |
+| `runtime-ide` | code-server | `coder` (1000) | `api_uploads` read-write | only through Caddy |
+| `runtime-terminal` | ttyd | `coder` (1000) | `api_uploads` read-only | only through Caddy |
+| `caddy` | caddy | root (edge) | none | localhost ports / TLS in production |
+
+Hardening on both runtime containers:
+
+- `no-new-privileges`, `cap_drop: ALL`, tmpfs `/tmp`
+- CPU and memory limits
+- no Docker socket, no host mounts beyond the uploads volume
+- code-server runs with `--auth none` because Caddy authenticates every request first
+
+## Proxy and auth flow
+
+Caddy exposes three sites; the app and runtime routes are split by port locally and by
+hostname in production:
+
+```caddyfile
+:8091 {
+    forward_auth api:8000 {
+        uri /api/auth/verify?role=admin&service=ide
+        header_up Connection ""
+        header_up Upgrade ""
+    }
+    reverse_proxy runtime-ide:8080 {
+        header_up Host {host}:8091
+        header_up X-Forwarded-Host {host}:8091
+    }
+}
 ```
 
-This starts:
+Two non-obvious details make websockets work:
 
-- `runtime-ide` — code-server on the shared workspace volume (admin only)
-- `runtime-terminal` — ttyd on the same workspace volume, mounted read-only (member+)
-- `caddy` — edge proxy on http://localhost:8090
-- `runtime-init` — one-shot volume ownership bootstrap for the non-root coder user
+1. **Strip `Connection`/`Upgrade` on the auth subrequest.** `forward_auth` clones request
+   headers; without this, uvicorn sees a WebSocket-scoped request for the HTTP verify
+   route and rejects it with `403 connection rejected` before the IDE loads.
+2. **Pin `Host` and `X-Forwarded-Host` including the port.** Caddy drops the port from
+   the forwarded host, and code-server compares the browser `Origin`
+   (`http://localhost:8091`) against the forwarded host. A missing port fails the origin
+   check and every management socket closes with `1006`.
 
-## URLs
+`forward_auth` treats any 2xx as success; FastAPI's `GET /api/auth/verify` enforces the
+role (`admin` for the IDE, `member` for the terminal) and returns `204` or an error the
+browser receives instead of the proxied content.
 
-| Service | Local URL |
-| --- | --- |
-| App | `http://localhost:8090` |
-| IDE | `http://localhost:8091` |
-| Terminal | `http://localhost:8092` |
+## Session auditing
 
-Locally, routes use dedicated ports so the session cookie set for `localhost` is sent to
-the runtime services. In production, hostnames (for example `app.example.com`,
-`ide.example.com`, and `terminal.example.com`) can be used with TLS and a shared cookie
-domain.
+The verify endpoint takes `service=ide|terminal`. Successful checks record
+`runtime.<service>.access` audit entries with the actor and IP, throttled to one entry per
+user, service, and five-minute window so static assets do not flood the audit log.
 
-## Enabling in the UI
+## Workspace binding
 
-1. Sign in as an admin.
-2. Settings → enable `features.code_server` and/or `features.terminal`.
-3. The sidebar shows **IDE** (admin only) and **Terminal** entries when enabled.
+- The uploads volume contains one directory per workspace (`<workspace_id>`).
+- The IDE page opens code-server with `?folder=/home/coder/workspace/<active_workspace>`;
+  without a workspace it opens the shared root.
+- New workspaces get a `README.md` with the workspace name/description so folders are
+  identifiable inside the IDE.
+- The terminal starts at the volume root and the mount is read-only.
 
-## Access model
+## Threat model and limits
 
-- IDE: admin only.
-- Terminal: member and above.
-- Caddy calls `GET /api/auth/verify?role=admin|member` with the browser session cookie
-  before proxying; FastAPI enforces the role.
-- The API never exposes runtime ports; Caddy is the only edge.
-
-## Workspace
-
-Both services mount the same `api_uploads` volume used by documents:
-
-- IDE: `/home/coder/workspace` (read-write)
-- Terminal: `/home/coder/workspace` (read-only)
-
-Each app workspace has its own subdirectory named by workspace id; uploaded documents
-and conversion artifacts live inside it. The IDE page follows the **active workspace**
-selected in the app and opens code-server at `/home/coder/workspace/<workspace_id>`;
-with no workspace selected it opens the shared root. The terminal always starts at the
-shared root (ttyd has no per-session working directory). Workspaces are stamped on
-creation with a `README.md` holding the workspace name and description.
-
-## Security model
-
-- Off by default (`features.*` flags and compose profile).
-- Runs as a non-root `coder` user (uid 1000); `runtime-init` grants volume ownership.
-- No Docker socket and no host process execution beyond the container shell.
-- `no-new-privileges`, dropped capabilities, tmpfs `/tmp`, CPU/memory limits.
-- Forward-auth on every request; no direct host ports for runtime services.
-- The terminal mount is read-only by default; members cannot mutate workspace files.
-- Session auditing: Caddy forward-auth passes `service=ide|terminal` to the verify
-  endpoint, which records a throttled `runtime.<service>.access` audit entry (one per
-  user, service, and five-minute window).
-
-## Optional runtimes
-
-Build args control optional language runtimes:
-
-```bash
-docker compose --profile runtime build \
-  --build-arg INSTALL_NODE=true \
-  --build-arg INSTALL_PYTHON=true \
-  runtime-ide runtime-terminal
-```
-
-Defaults are `false`. Set `RUNTIME_INSTALL_NODE=true` / `RUNTIME_INSTALL_PYTHON=true` in
-`.env` to enable them for normal profile builds.
-
-## Environment
-
-| Variable | Purpose |
-| --- | --- |
-| `SESSION_COOKIE_DOMAIN` | Shared cookie domain in production (e.g. `.example.com`) |
-| `NEXT_PUBLIC_IDE_URL` | IDE URL shown/embedded by the web UI |
-| `NEXT_PUBLIC_TERMINAL_URL` | Terminal URL shown/embedded by the web UI |
-| `RUNTIME_INSTALL_NODE` | Install Node in the runtime image |
-| `RUNTIME_INSTALL_PYTHON` | Install Python in the runtime image |
-| `CODE_SERVER_VERSION` | Pinned code-server release |
-| `TTYD_VERSION` | Pinned ttyd release |
+- **Shared runtime, not multi-tenant.** All admins share one IDE filesystem view; all
+  members share one terminal. There is no per-user container isolation yet. Do not expose
+  the runtime profile publicly without accepting this and enabling auditing.
+- The IDE is admin-only by design; the terminal cannot write files.
+- Local URLs: in production use TLS and a shared cookie domain
+  (`SESSION_COOKIE_DOMAIN`), keeping runtime hosts behind Caddy.
+- Forward auth forwards the session cookie; the runtime services never receive the API
+  port or database.
 
 ## Troubleshooting
 
-- **401/403 from Caddy:** sign in again; the session cookie must be valid for the shared
-  cookie domain.
-- **Blank iframe:** check `features.*` flags and that the runtime profile is running.
-- **Cannot write in IDE:** run `docker compose --profile runtime up runtime-init` to
-  re-apply volume ownership.
-- **Terminal exits:** the ttyd process is the container command; inspect
-  `docker compose logs runtime-terminal`.
+| Symptom | Cause / fix |
+|---|---|
+| IDE "failed to connect" / websocket 1006 | Origin check: verify `header_up Host {host}:<port>` and `X-Forwarded-Host` include the port; rebuild Caddy after config changes |
+| 403 with empty body before the IDE loads | Auth subrequest rejected as websocket — add `header_up Connection ""` and `header_up Upgrade ""` under `forward_auth` |
+| 401/403 from Caddy | Session cookie missing for the runtime host; sign in again, check `SESSION_COOKIE_DOMAIN` in production |
+| IDE cannot write files | Re-run `runtime-init` to fix volume ownership |
+| Blank iframe | Feature flags off or the `runtime` profile is not running |
+| Terminal exits immediately | Inspect `docker compose logs runtime-terminal` |

@@ -23,7 +23,7 @@ apps/web (Next.js 16)  ── BFF route handlers ──►  apps/api (FastAPI)
 |---|---|
 | `apps/web` | Next.js UI, session-cookie handling, same-origin BFF, SSE proxying |
 | `apps/api` | Auth, RBAC, workspaces, documents, chat, RAG, agents, settings |
-| `worker` | Claims `jobs` with `FOR UPDATE SKIP LOCKED`; ingestion and future conversion |
+| `worker` | Claims `jobs` with `FOR UPDATE SKIP LOCKED`; ingestion, conversion, and semantic reindex |
 | `postgres` | Source of truth: users, sessions, documents, chunks, jobs, runs, settings, audit |
 | `qdrant` | Optional semantic retrieval; default retrieval is Postgres FTS |
 | `redis` | Optional cache/rate-limit acceleration; not required |
@@ -65,7 +65,7 @@ apps/web (Next.js 16)  ── BFF route handlers ──►  apps/api (FastAPI)
 - `jobs` — durable queue.
 - `agent_runs` / `agent_steps` — execution history.
 - `app_settings` — runtime configuration, secrets encrypted with Fernet.
-- `audit_log` — logins, admin changes, and future security events.
+- `audit_log` — logins, admin changes, runtime access, and other security events.
 
 ## Trust boundaries
 
