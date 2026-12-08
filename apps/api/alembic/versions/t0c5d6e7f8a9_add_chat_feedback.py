@@ -20,9 +20,7 @@ depends_on: str | Sequence[str] | None = None
 
 def upgrade() -> None:
     """Store per-message thumbs feedback."""
-    op.add_column(
-        "chat_messages", sa.Column("feedback", sa.String(10), nullable=True)
-    )
+    op.add_column("chat_messages", sa.Column("feedback", sa.String(10), nullable=True))
 
 
 def downgrade() -> None:

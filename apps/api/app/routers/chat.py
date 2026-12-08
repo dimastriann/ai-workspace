@@ -210,16 +210,17 @@ async def export_session(
         speaker = "You" if message.role == "user" else "AI Workspace"
         lines.extend([f"## {speaker}", "", message.content, ""])
     body = "\n".join(lines).rstrip() + "\n"
-    slug = "".join(
-        character if character.isalnum() or character in "-_" else "-"
-        for character in session.title.lower()
-    ).strip("-") or "chat"
+    slug = (
+        "".join(
+            character if character.isalnum() or character in "-_" else "-"
+            for character in session.title.lower()
+        ).strip("-")
+        or "chat"
+    )
     return Response(
         content=body,
         media_type="text/markdown",
-        headers={
-            "content-disposition": f'attachment; filename="{slug[:60]}.md"'
-        },
+        headers={"content-disposition": f'attachment; filename="{slug[:60]}.md"'},
     )
 
 
