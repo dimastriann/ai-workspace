@@ -13,20 +13,19 @@ test("smoke: login, workspace, ingestion, project, chat, members", async ({ page
   await page.waitForURL("http://localhost:3000/", { timeout: 20_000 });
 
   // Create a workspace on a fresh database; otherwise reuse the first one.
+  // Decide from the API so the UI query races cannot mislead the branch.
+  const initial = await page.request.get("/api/workspaces");
+  const initialList = (await initial.json()) as { name: string }[];
+  let workspaceName = initialList[0]?.name ?? "";
   await page.goto("/documents");
-  let workspaceName = "Smoke Workspace";
-  const createWorkspace = page.getByRole("button", { name: "Create workspace" });
-  if (await createWorkspace.isVisible().catch(() => false)) {
-    await createWorkspace.click();
+  if (initialList.length === 0) {
+    workspaceName = "Smoke Workspace";
+    await page.getByRole("button", { name: "Create workspace" }).click({ timeout: 20_000 });
     await page.getByLabel("Name").fill(workspaceName);
     await page.getByRole("button", { name: "Create", exact: true }).click();
     await expect(page.getByText(workspaceName).first()).toBeVisible({
       timeout: 20_000,
     });
-  } else {
-    const first = await page.request.get("/api/workspaces");
-    const list = (await first.json()) as { name: string }[];
-    workspaceName = list[0]?.name ?? "";
   }
 
   // Resolve the workspace id through the BFF (same session cookies).
