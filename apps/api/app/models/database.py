@@ -251,6 +251,7 @@ class ChatMessage(Base):
     attachment_ids: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     alternatives: Mapped[str] = mapped_column(Text, default="[]", nullable=False)
     active_alternative: Mapped[int] = mapped_column(default=0, nullable=False)
+    feedback: Mapped[str | None] = mapped_column(String(10))  # "up" | "down"
     parent_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("chat_messages.id", use_alter=True, ondelete="CASCADE"),
         nullable=True,

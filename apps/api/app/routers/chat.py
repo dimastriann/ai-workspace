@@ -38,6 +38,7 @@ from app.models.chat import (
     ChatAttachmentResponse,
     ChatBranchRequest,
     ChatEditRequest,
+    ChatFeedbackRequest,
     ChatMessageItem,
     ChatMessageRequest,
     ChatModelsResponse,
@@ -77,8 +78,23 @@ def _alternatives(message: ChatMessage) -> list[str]:
 def _session_detail(
     session: ChatSession,
     attachments: dict[str, ChatAttachmentResponse],
+    *,
+    before: UUID | None = None,
+    limit: int | None = None,
 ) -> ChatSessionDetail:
     active = chat_service._active_messages(session)
+    if before is not None:
+        index = next(
+            (position for position, item in enumerate(active) if item.id == before),
+            None,
+        )
+        if index is not None:
+            active = active[:index]
+    has_more = False
+    if limit is not None and len(active) > limit:
+        active = active[-limit:]
+        has_more = True
+
     summary = _session_summary(session, len(session.messages))
     items: list[ChatMessageItem] = []
     for message in active:
@@ -90,6 +106,7 @@ def _session_detail(
                 content=message.content,
                 branch_count=len(siblings),
                 branch_index=siblings.index(message),
+                feedback=message.feedback,
                 attachments=[
                     attachments[attachment_id]
                     for attachment_id in chat_service._attachment_ids(message)
@@ -98,7 +115,7 @@ def _session_detail(
                 created_at=message.created_at,
             )
         )
-    return ChatSessionDetail(**summary.model_dump(), messages=items)
+    return ChatSessionDetail(**summary.model_dump(), messages=items, has_more=has_more)
 
 
 async def _attachments_for_messages(
@@ -156,10 +173,12 @@ async def list_sessions(
 @router.get("/sessions/{session_id}", response_model=ChatSessionDetail)
 async def get_session(
     session_id: UUID,
+    limit: int = Query(100, ge=1, le=500),
+    before: UUID | None = Query(None),
     db: AsyncSession = Depends(get_db_session),
     user: User = Depends(require_member),
 ) -> ChatSessionDetail:
-    """Return an owned session with messages."""
+    """Return an owned session with the newest messages (paginated)."""
     try:
         session = await chat_service.get_session(session_id, user.id, db)
     except ChatSessionNotFoundError as exc:
@@ -169,7 +188,39 @@ async def get_session(
     attachments = await _attachments_for_messages(
         chat_service._active_messages(session), db
     )
-    return _session_detail(session, attachments)
+    return _session_detail(session, attachments, before=before, limit=limit)
+
+
+@router.get("/sessions/{session_id}/export")
+async def export_session(
+    session_id: UUID,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(require_member),
+) -> Response:
+    """Download the active conversation as Markdown."""
+    try:
+        session = await chat_service.get_session(session_id, user.id, db)
+    except ChatSessionNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+
+    lines = [f"# {session.title}", ""]
+    for message in chat_service._active_messages(session):
+        speaker = "You" if message.role == "user" else "AI Workspace"
+        lines.extend([f"## {speaker}", "", message.content, ""])
+    body = "\n".join(lines).rstrip() + "\n"
+    slug = "".join(
+        character if character.isalnum() or character in "-_" else "-"
+        for character in session.title.lower()
+    ).strip("-") or "chat"
+    return Response(
+        content=body,
+        media_type="text/markdown",
+        headers={
+            "content-disposition": f'attachment; filename="{slug[:60]}.md"'
+        },
+    )
 
 
 @router.patch("/sessions/{session_id}", response_model=ChatSessionSummary)
@@ -409,6 +460,31 @@ async def choose_branch(
         "session_id": str(session.id),
         "active_leaf_id": str(session.active_leaf_id),
     }
+
+
+@router.patch("/messages/{message_id}/feedback")
+async def set_message_feedback(
+    message_id: UUID,
+    data: ChatFeedbackRequest,
+    db: AsyncSession = Depends(get_db_session),
+    user: User = Depends(require_member),
+    _: None = Depends(require_same_origin),
+):
+    """Record or clear thumbs feedback on an owned message."""
+    message = await db.get(ChatMessage, message_id)
+    if message is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Message not found"
+        )
+    try:
+        await chat_service.get_session(message.session_id, user.id, db)
+    except ChatSessionNotFoundError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+        ) from exc
+    message.feedback = data.rating
+    await db.commit()
+    return {"message_id": str(message.id), "feedback": message.feedback}
 
 
 @router.post("/stream")

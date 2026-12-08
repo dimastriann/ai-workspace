@@ -5,6 +5,7 @@ Pydantic schemas for chat message requests and responses.
 """
 
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -60,6 +61,7 @@ class ChatMessageItem(BaseModel):
     content: str
     branch_count: int = 1
     branch_index: int = 0
+    feedback: str | None = None
     attachments: list["ChatAttachmentResponse"] = Field(default_factory=list)
     created_at: datetime
 
@@ -81,6 +83,13 @@ class ChatSessionDetail(ChatSessionSummary):
     """A session with its persisted messages."""
 
     messages: list[ChatMessageItem] = Field(default_factory=list)
+    has_more: bool = False
+
+
+class ChatFeedbackRequest(BaseModel):
+    """Thumbs feedback for a message; null clears it."""
+
+    rating: Literal["up", "down"] | None = None
 
 
 class ChatSessionRename(BaseModel):
