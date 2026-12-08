@@ -19,7 +19,7 @@ test("smoke: login, workspace, ingestion, project, chat, members", async ({ page
   if (await createWorkspace.isVisible().catch(() => false)) {
     await createWorkspace.click();
     await page.getByLabel("Name").fill(workspaceName);
-    await page.getByRole("button", { name: "Create" }).click();
+    await page.getByRole("button", { name: "Create", exact: true }).click();
     await expect(page.getByText(workspaceName).first()).toBeVisible({
       timeout: 20_000,
     });
@@ -70,7 +70,7 @@ test("smoke: login, workspace, ingestion, project, chat, members", async ({ page
   await page.goto("/chat");
   await page.getByRole("button", { name: "New project" }).click();
   await page.getByPlaceholder("e.g. Research").fill(PROJECT_NAME);
-  await page.getByRole("button", { name: "Create" }).click();
+  await page.getByRole("button", { name: "Create", exact: true }).click();
   await expect(page.getByRole("button", { name: `Edit ${PROJECT_NAME}` })).toBeVisible({
     timeout: 20_000,
   });
