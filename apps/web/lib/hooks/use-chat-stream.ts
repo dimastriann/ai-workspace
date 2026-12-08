@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { ChatAttachment, ChatMessage, ChatRole, ChatSessionDetail, Source } from "@/lib/types";
 
@@ -21,6 +21,19 @@ function createMessage(role: ChatRole, content: string, sources: Source[] = []):
   return { id: crypto.randomUUID(), role, content, sources };
 }
 
+function toChatMessage(record: ChatSessionDetail["messages"][number]): ChatMessage {
+  return {
+    id: record.id,
+    role: record.role,
+    content: record.content,
+    sources: [],
+    attachments: record.attachments ?? [],
+    feedback: record.feedback ?? null,
+    branchCount: record.branch_count,
+    branchIndex: record.branch_index,
+  };
+}
+
 export function useChatStream() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [streamingContent, setStreamingContent] = useState("");
@@ -28,7 +41,14 @@ export function useChatStream() {
   const [isStreaming, setIsStreaming] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [isLoadingEarlier, setIsLoadingEarlier] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const messagesRef = useRef<ChatMessage[]>([]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   const readStream = useCallback(async (response: Response): Promise<StreamResult> => {
     if (!response.ok || !response.body) {
@@ -264,23 +284,46 @@ export function useChatStream() {
     setStreamingSources([]);
     setIsStreaming(false);
 
-    const response = await fetch(`/api/chat/sessions/${encodeURIComponent(id)}`);
+    const response = await fetch(`/api/chat/sessions/${encodeURIComponent(id)}?limit=100`);
     if (!response.ok) {
       setError("Could not load that conversation.");
       return;
     }
     const data = (await response.json()) as ChatSessionDetail;
     setSessionId(data.id);
-    setMessages(
-      data.messages.map((message) => ({
-        id: message.id,
-        role: message.role,
-        content: message.content,
-        sources: [],
-        attachments: message.attachments ?? [],
-        branchCount: message.branch_count,
-        branchIndex: message.branch_index,
-      })),
+    setHasMore(data.has_more);
+    setMessages(data.messages.map(toChatMessage));
+  }, []);
+
+  const loadEarlier = useCallback(async () => {
+    if (!sessionId || isLoadingEarlier) {
+      return;
+    }
+    const first = messagesRef.current[0];
+    if (!first) {
+      return;
+    }
+    setIsLoadingEarlier(true);
+    try {
+      const response = await fetch(
+        `/api/chat/sessions/${encodeURIComponent(sessionId)}?limit=100&before=${encodeURIComponent(first.id)}`,
+      );
+      if (!response.ok) {
+        return;
+      }
+      const data = (await response.json()) as ChatSessionDetail;
+      setMessages((previous) => [...data.messages.map(toChatMessage), ...previous]);
+      setHasMore(data.has_more);
+    } finally {
+      setIsLoadingEarlier(false);
+    }
+  }, [isLoadingEarlier, sessionId]);
+
+  const setMessageFeedback = useCallback((messageId: string, rating: "up" | "down" | null) => {
+    setMessages((previous) =>
+      previous.map((message) =>
+        message.id === messageId ? { ...message, feedback: rating } : message,
+      ),
     );
   }, []);
 
@@ -297,6 +340,8 @@ export function useChatStream() {
     setStreamingSources([]);
     setSessionId(null);
     setError(null);
+    setHasMore(false);
+    setIsLoadingEarlier(false);
   }, []);
 
   return {
@@ -306,11 +351,15 @@ export function useChatStream() {
     isStreaming,
     sessionId,
     error,
+    hasMore,
+    isLoadingEarlier,
     send,
     regenerate,
     editMessage,
     stop,
     reset,
     loadSession,
+    loadEarlier,
+    setMessageFeedback,
   };
 }

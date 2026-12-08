@@ -20,6 +20,7 @@ import {
   useChatModels,
   useChatSessions,
   useDeleteChatSession,
+  useMessageFeedback,
   useRenameChatSession,
   useUploadChatAttachment,
 } from "@/lib/queries/chat-sessions";
@@ -161,13 +162,18 @@ export default function ChatPage() {
     isStreaming,
     sessionId,
     error,
+    hasMore,
+    isLoadingEarlier,
     send,
     regenerate,
     editMessage,
     reset,
     stop,
     loadSession,
+    loadEarlier,
+    setMessageFeedback,
   } = useChatStream();
+  const feedbackMutation = useMessageFeedback();
 
   const [input, setInput] = useState("");
   const [mcpOpen, setMcpOpen] = useState(false);
@@ -573,6 +579,20 @@ export default function ChatPage() {
     }
   }
 
+  async function rateMessage(
+    id: string,
+    current: string | null | undefined,
+    rating: "up" | "down",
+  ) {
+    const next = current === rating ? null : rating;
+    setMessageFeedback(id, next);
+    try {
+      await feedbackMutation.mutateAsync({ messageId: id, rating: next });
+    } catch {
+      setMessageFeedback(id, (current as "up" | "down" | null) ?? null);
+    }
+  }
+
   function applySuggestion(text: string) {
     setInput(text);
     composerRef.current?.focus();
@@ -793,6 +813,16 @@ export default function ChatPage() {
             </div>
           ) : null}
 
+          {sessionId ? (
+            <a
+              className={styles.exportLink}
+              href={`/api/chat/sessions/${encodeURIComponent(sessionId)}/export`}
+              download
+            >
+              Export
+            </a>
+          ) : null}
+
           <Button size="sm" variant="ghost" onClick={() => setMcpOpen(true)}>
             MCP
           </Button>
@@ -824,6 +854,18 @@ export default function ChatPage() {
           ) : null}
 
           <div className={styles.messageList}>
+            {hasMore ? (
+              <div className={styles.loadEarlierRow}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={isLoadingEarlier}
+                  onClick={() => void loadEarlier()}
+                >
+                  Load earlier messages
+                </Button>
+              </div>
+            ) : null}
             {messages.map((message, index) => (
               <div
                 key={message.id}
@@ -877,6 +919,52 @@ export default function ChatPage() {
                       >
                         {copiedId === message.id ? "Copied" : "Copy"}
                       </button>
+                    ) : null}
+                    {message.role === "assistant" ? (
+                      <>
+                        <button
+                          type="button"
+                          className={`${styles.copyButton} ${
+                            message.feedback === "up" ? styles.feedbackActive : ""
+                          }`}
+                          aria-label="Helpful"
+                          aria-pressed={message.feedback === "up"}
+                          onClick={() => void rateMessage(message.id, message.feedback, "up")}
+                        >
+                          <svg
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            aria-hidden="true"
+                          >
+                            <path d="M7 10v11H4V10h3Zm0 0 4-7a3 3 0 0 1 3 3v4h5a2 2 0 0 1 2 2l-1 5a2 2 0 0 1-2 2H7" />
+                          </svg>
+                        </button>
+                        <button
+                          type="button"
+                          className={`${styles.copyButton} ${
+                            message.feedback === "down" ? styles.feedbackActive : ""
+                          }`}
+                          aria-label="Not helpful"
+                          aria-pressed={message.feedback === "down"}
+                          onClick={() => void rateMessage(message.id, message.feedback, "down")}
+                        >
+                          <svg
+                            width="13"
+                            height="13"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            aria-hidden="true"
+                          >
+                            <path d="M17 14V3h3v11h-3Zm0 0-4 7a3 3 0 0 1-3-3v-4H5a2 2 0 0 1-2-2l1-5a2 2 0 0 1 2-2h11" />
+                          </svg>
+                        </button>
+                      </>
                     ) : null}
                     {message.role === "assistant" &&
                     sessionId &&

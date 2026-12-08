@@ -115,3 +115,21 @@ export function useUploadChatAttachment() {
     },
   });
 }
+
+export function useMessageFeedback() {
+  return useMutation({
+    mutationFn: async (input: { messageId: string; rating: "up" | "down" | null }) => {
+      const response = await fetch(
+        `/api/chat/messages/${encodeURIComponent(input.messageId)}/feedback`,
+        {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ rating: input.rating }),
+        },
+      );
+      if (!response.ok) {
+        throw new Error("Failed to save feedback");
+      }
+    },
+  });
+}

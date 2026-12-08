@@ -1091,3 +1091,28 @@
   background: var(--color-bg-secondary);
   color: var(--color-text-primary);
 }
+
+.loadEarlierRow {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.exportLink {
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-decoration: none;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+}
+
+.exportLink:hover {
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+}
+
+.feedbackActive {
+  color: var(--color-primary);
+  background: var(--color-bg-secondary);
+}

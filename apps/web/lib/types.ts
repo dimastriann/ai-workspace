@@ -56,6 +56,7 @@ export interface ChatMessage {
   content: string;
   sources?: Source[];
   attachments?: ChatAttachment[];
+  feedback?: string | null;
   branchCount?: number;
   branchIndex?: number;
 }
@@ -219,6 +220,7 @@ export interface ChatMessageRecord {
   content: string;
   branch_count: number;
   branch_index: number;
+  feedback?: string | null;
   attachments?: ChatAttachment[];
   created_at: string;
 }
@@ -236,6 +238,7 @@ export interface ChatSessionSummary {
 
 export interface ChatSessionDetail extends ChatSessionSummary {
   messages: ChatMessageRecord[];
+  has_more: boolean;
 }
 
 export interface ChatModels {
