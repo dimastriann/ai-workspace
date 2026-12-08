@@ -33,10 +33,24 @@
 
 `POST /users/me/password` is available to every authenticated user.
 
+## Workspace membership
+
+Non-admin users only see and use workspaces they are members of. Admins see every
+workspace and manage membership via `GET/POST /workspaces/{id}/members` and
+`DELETE /workspaces/{id}/members/{user_id}` (admin-only, audited). Creating a workspace
+grants the creator access. Unauthorized workspace access returns `404` so workspaces
+cannot be enumerated.
+
+| Endpoint | viewer | member | admin |
+|---|---|---|---|
+| `GET /workspaces/{id}/members` | member | member | any workspace |
+| `POST /workspaces/{id}/members` | - | - | yes |
+| `DELETE /workspaces/{id}/members/{user_id}` | - | - | yes |
+
 ## Enforcement rules
 
 - Authorization is enforced in FastAPI dependencies (`require_viewer`,
-  `require_member`, `require_admin`), never only in the UI.
+  `require_member`, `require_admin`, `require_workspace_access`), never only in the UI.
 - The Next BFF forwards the session cookie; it does not make authorization decisions.
 - Admin actions and logins are written to `audit_log`.
 - Future terminal/IDE features are admin-only, disabled by default, and must not mount

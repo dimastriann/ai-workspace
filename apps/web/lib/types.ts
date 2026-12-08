@@ -262,3 +262,10 @@ export interface Project {
   created_at: string;
   updated_at: string;
 }
+
+export interface WorkspaceMember {
+  user_id: string;
+  email: string;
+  role: string;
+  created_at: string;
+}

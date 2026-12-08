@@ -7,7 +7,12 @@ import { Button, Card, Select, Switch } from "@/components/ui";
 import { useMe } from "@/lib/queries/auth";
 import { useReindexStatus, useStartReindex } from "@/lib/queries/rag";
 import { useSettings, useUpdateSetting } from "@/lib/queries/settings";
-import { useWorkspaces } from "@/lib/queries/workspaces";
+import {
+  useAddWorkspaceMember,
+  useRemoveWorkspaceMember,
+  useWorkspaceMembers,
+  useWorkspaces,
+} from "@/lib/queries/workspaces";
 import type { SettingValue } from "@/lib/types";
 
 import styles from "./page.module.css";
@@ -104,7 +109,99 @@ export default function SettingsPage() {
       <div className={styles.section}>
         <SemanticIndexCard enabled={Boolean(settings?.["features.vector_rag"])} />
       </div>
+
+      <div className={styles.section}>
+        <WorkspaceAccessCard />
+      </div>
     </div>
+  );
+}
+
+function WorkspaceAccessCard() {
+  const { data: workspaces = [] } = useWorkspaces();
+  const [workspaceId, setWorkspaceId] = useState("");
+  const [email, setEmail] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const { data: members = [], isLoading } = useWorkspaceMembers(workspaceId || null);
+  const addMember = useAddWorkspaceMember(workspaceId);
+  const removeMember = useRemoveWorkspaceMember(workspaceId);
+
+  async function handleAdd() {
+    const value = email.trim();
+    if (!value || !workspaceId) {
+      return;
+    }
+    setError(null);
+    try {
+      await addMember.mutateAsync(value);
+      setEmail("");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Could not add member.");
+    }
+  }
+
+  return (
+    <Card header={<span>Workspace access</span>}>
+      <p className={styles.notice}>
+        Admins see every workspace. Members only see workspaces listed here.
+      </p>
+      <div className={styles.reindexRow}>
+        <Select
+          label="Workspace"
+          value={workspaceId}
+          onChange={(next) => {
+            setWorkspaceId(next);
+            setError(null);
+          }}
+          options={[
+            { value: "", label: "Select a workspace" },
+            ...workspaces.map((workspace) => ({
+              value: workspace.id,
+              label: workspace.name,
+            })),
+          ]}
+        />
+      </div>
+      {workspaceId ? (
+        <>
+          {isLoading ? <p className={styles.notice}>Loading members…</p> : null}
+          {!isLoading && members.length === 0 ? (
+            <p className={styles.notice}>No members yet; only admins can access it.</p>
+          ) : null}
+          <div className={styles.memberList}>
+            {members.map((member) => (
+              <div key={member.user_id} className={styles.memberRow}>
+                <span>
+                  {member.email} <em>({member.role})</em>
+                </span>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={removeMember.isPending}
+                  onClick={() => void removeMember.mutateAsync(member.user_id)}
+                >
+                  Remove
+                </Button>
+              </div>
+            ))}
+          </div>
+          <div className={styles.reindexRow}>
+            <input
+              className={styles.memberInput}
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              placeholder="member@example.com"
+              type="email"
+              aria-label="Member email"
+            />
+            <Button loading={addMember.isPending} onClick={() => void handleAdd()}>
+              Add member
+            </Button>
+          </div>
+          {error ? <p className={styles.notice}>{error}</p> : null}
+        </>
+      ) : null}
+    </Card>
   );
 }
 
