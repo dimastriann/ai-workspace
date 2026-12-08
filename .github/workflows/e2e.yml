@@ -68,8 +68,27 @@ jobs:
       - name: Build images
         run: docker compose build api web
 
+      # Migrate before the API starts: it bootstraps the admin user on boot
+      # and would otherwise hit missing tables.
+      - name: Start Postgres
+        run: docker compose up -d postgres
+
+      - name: Wait for Postgres
+        run: |
+          for attempt in $(seq 1 30); do
+            if docker compose exec -T postgres pg_isready -U postgres -d ai_workspace; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker compose logs postgres
+          exit 1
+
+      - name: Migrate the database
+        run: docker compose run --rm api alembic upgrade head
+
       - name: Start the stack
-        run: docker compose up -d postgres api worker web
+        run: docker compose up -d api worker web
 
       - name: Wait for the web app
         run: |
@@ -84,9 +103,6 @@ jobs:
           docker compose ps
           docker compose logs --tail 100 web
           exit 1
-
-      - name: Migrate the database
-        run: docker compose exec -T api alembic upgrade head
 
       - name: Install Playwright browser
         run: pnpm --filter web exec playwright install --with-deps chromium
