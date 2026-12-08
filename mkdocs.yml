@@ -1,0 +1,78 @@
+site_name: AI Workspace
+site_description: AI Workspace — chat, retrieval over your documents, agents, workflows, MCP tools, and an optional browser IDE.
+site_url: https://dimastriann.github.io/ai-workspace/
+repo_url: https://github.com/dimastriann/ai-workspace
+repo_name: dimastriann/ai-workspace
+edit_uri: edit/main/docs/
+docs_dir: docs
+site_dir: site
+strict: true
+
+theme:
+  name: material
+  language: en
+  icon:
+    repo: fontawesome/brands/github
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-7
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/brightness-4
+        name: Switch to system preference
+  features:
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - content.action.edit
+    - search.suggest
+    - search.highlight
+    - toc.follow
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+plugins:
+  - search
+
+nav:
+  - Home: index.md
+  - User guide:
+      - Getting started: guide/getting-started.md
+      - Workspaces and projects: guide/workspaces-projects.md
+      - Documents: guide/documents.md
+      - AI chat: guide/chat.md
+      - Agents: guide/agents.md
+      - Workflows: guide/workflows.md
+      - MCP servers: guide/mcp.md
+      - Runtime IDE and terminal: guide/runtime.md
+      - Administration: guide/administration.md
+  - Technical reference:
+      - Architecture: technical/architecture.md
+      - Database and jobs: technical/database.md
+      - API and BFF: technical/api-reference.md
+      - Authorization: technical/rbac.md
+      - MCP internals: technical/mcp.md
+      - Runtime security: technical/runtime.md
+      - UI overview: technical/ui.md
+      - Deployment: technical/deployment.md
+      - Testing and CI: technical/testing-ci.md
