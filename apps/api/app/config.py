@@ -52,6 +52,11 @@ class Settings(BaseSettings):
     embedding_model: str = "text-embedding-3-small"
     embedding_dimension: int = 1536
 
+    # Optional Docling conversion service (docling-serve). Empty URL = disabled.
+    docling_url: str = ""
+    docling_api_key: str = ""
+    docling_timeout_seconds: int = 300
+
     # ── Authentication ───────────────────────────────────────────────────
     session_cookie_name: str = "ai_workspace_session"
     session_ttl_hours: int = 24 * 7

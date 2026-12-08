@@ -48,6 +48,7 @@ SETTINGS: dict[str, SettingSpec] = {
         "features.agent_shell", SettingType.BOOL, False
     ),
     "features.vector_rag": SettingSpec("features.vector_rag", SettingType.BOOL, False),
+    "features.docling": SettingSpec("features.docling", SettingType.BOOL, False),
     "features.mcp": SettingSpec("features.mcp", SettingType.BOOL, False),
     "rag.retriever": SettingSpec("rag.retriever", SettingType.STRING, "postgres"),
     "llm.provider": SettingSpec("llm.provider", SettingType.STRING, "openai"),
